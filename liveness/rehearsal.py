@@ -55,23 +55,26 @@ def calibrate_camera(args):
     device = get_device(args.device)
     comparisons = []
     with TemporaryDirectory(prefix="csai-camera-calibration-") as staged:
-        root = Path(staged) / "prepared"
         detector = FaceDetector(args.detector)
         frame_limit = 20 if args.repeat_windows else 10
-        write_crops(detector, collection, {subject: "train"}, root, 3210, 4, frame_limit)
-        rows = read_manifest(root / "manifest.json")["presentations"]
-        if args.repeat_windows:
-            rows = list(decision_windows(rows))
-        if check:
-            check_root = Path(staged) / "check"
-            write_crops(detector, check, {subject: "train"}, check_root, 3210, 4, frame_limit)
-            check_rows = read_manifest(check_root / "manifest.json")["presentations"]
-            if args.repeat_windows:
-                check_rows = list(decision_windows(check_rows))
+        prepared = {}
+
+        def scoring_rows(name, captures, model):
+            context_scale = getattr(model, "context_crop_scale", None)
+            key = (name, model.crop_scale, context_scale)
+            if key not in prepared:
+                root = Path(staged) / f"{name}-{model.crop_scale}-{context_scale}"
+                write_crops(detector, captures, {subject: "train"}, root, 3210, 4, frame_limit,
+                            crop_scale=model.crop_scale, context_scale=context_scale)
+                rows = read_manifest(root / "manifest.json")["presentations"]
+                prepared[key] = root, list(decision_windows(rows)) if args.repeat_windows else rows
+            return prepared[key]
+
         for checkpoint in args.checkpoints:
             model, original_threshold, temporary = load_checkpoint(checkpoint, device)
             if not temporary:
                 raise ValueError("This command is for provisional rehearsal checkpoints.")
+            root, rows = scoring_rows("calibration", collection, model)
             scored = score_presentations(model, rows, root, device)
             live = [row["score_real"] for row in scored if row["kind"] == "real" and row["score_real"] is not None]
             fake = [row["score_real"] for row in scored if row["kind"] != "real" and row["score_real"] is not None]
@@ -83,6 +86,7 @@ def calibrate_camera(args):
                 "presentations_without_a_decision": sum(row["score_real"] is None for row in scored),
             }
             if check:
+                check_root, check_rows = scoring_rows("check", check, model)
                 tested = score_presentations(model, check_rows, check_root, device)
                 values["check"] = [{"kind": row["kind"], "score_real": row["score_real"]} for row in tested]
                 values["check_passes"] = threshold is not None and all(

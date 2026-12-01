@@ -7,7 +7,7 @@ from torch import nn
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 from torchvision.transforms import v2
 
-from .vision import CROP_SIZE
+from .vision import CONTEXT_CROP_SCALE, CROP_SIZE, FACE_CROP_SCALE
 
 ARCHITECTURE = "mobilenet_v3_small"
 PRETRAINED_WEIGHTS = MobileNet_V3_Small_Weights.IMAGENET1K_V1
@@ -57,8 +57,14 @@ def transform(augment=False):
     return v2.Compose(operations)
 
 
-def probabilities(model, batch):
-    return model(batch).softmax(dim=1)[:, REAL_INDEX]
+def probabilities(model, batch, context_batch=None):
+    logits = model(batch)
+    context_model = getattr(model, "context_model", None)
+    if context_model is not None:
+        if context_batch is None:
+            raise ValueError("This checkpoint requires a context crop.")
+        logits = (logits + context_model(context_batch)) / 2
+    return logits.softmax(dim=1)[:, REAL_INDEX]
 
 
 def get_device(requested):
@@ -78,6 +84,15 @@ def load_checkpoint(path, device, manifest_checksum=None):
     if manifest_checksum is not None and bundle["settings"]["dataset_manifest_sha256"] != manifest_checksum:
         raise ValueError("This checkpoint was trained against a different data manifest.")
     model = make_model()
+    model.crop_scale = float(bundle["settings"].get("crop_scale", FACE_CROP_SCALE))
+    if model.crop_scale not in (FACE_CROP_SCALE, CONTEXT_CROP_SCALE):
+        raise ValueError("This checkpoint uses an unsupported face crop scale.")
     model.load_state_dict(bundle["state_dict"])
+    if "context_state_dict" in bundle:
+        if model.crop_scale != FACE_CROP_SCALE:
+            raise ValueError("The primary model for two-crop inference must use the face crop.")
+        model.context_model = make_model()
+        model.context_model.load_state_dict(bundle["context_state_dict"])
+        model.context_crop_scale = CONTEXT_CROP_SCALE
     model.to(device).eval()
     return model, float(bundle["threshold_real"]), bundle.get("provisional", False)

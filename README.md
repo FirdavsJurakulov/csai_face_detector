@@ -104,6 +104,8 @@ For the mirror rehearsal, serve `artifacts/rehearsal-mirror-stable/checkpoint.pt
 
 Safari uses the median of up to seven scored frames in a 1.8-second window.
 
+`rehearse-public --context-crop` trains a rehearsal model on a square crop 1.8 times the larger dimension of the detected face. The default is 1.2 times that dimension. The checkpoint carries the crop size so phone inference and rehearsal calibration use the same framing.
+
 Only the iPhone displays the answer. Safari holds the first decision for the current presentation. Let the camera see a clear gap between trials so the first answer can reset automatically. Before class, time several trials of all four conditions from when the presented face is in view to when the label first appears on the iPhone. If the network changes, rerun `tls --host` in the same `.demo-tls` folder to issue a leaf for the new IP. At the end of the assignment, remove the temporary trust profile from the iPhone.
 
 ## Rear-camera depth experiment

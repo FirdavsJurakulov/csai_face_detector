@@ -14,6 +14,8 @@ YU_NET_URL = (
 YU_NET_HASH = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 DEFAULT_DETECTOR = Path("weights") / YU_NET_NAME
 CROP_SIZE = 224
+FACE_CROP_SCALE = 1.2
+CONTEXT_CROP_SCALE = 1.8
 CAPTURE_LONG_EDGE = 960
 
 
@@ -63,11 +65,11 @@ def resize_capture(frame):
     return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
 
 
-def face_crop(frame, box):
+def face_crop(frame, box, scale=FACE_CROP_SCALE):
     x, y, width, height = box
     if min(width, height) < 24:
         return None
-    side = round(max(width, height) * 1.20)
+    side = round(max(width, height) * scale)
     left, top = round(x + (width - side) / 2), round(y + (height - side) / 2)
     right, bottom = left + side, top + side
     image_height, image_width = frame.shape[:2]

@@ -98,6 +98,7 @@ def cli():
     rehearse.add_argument("--output", type=Path, default=Path("artifacts/public-rehearsal"))
     rehearse.add_argument("--imagenet", type=Path, help="Local copy of the official ImageNet weights")
     rehearse.add_argument("--seed", type=int, default=3210)
+    rehearse.add_argument("--context-crop", action="store_true", help="Include more area around the detected face")
     add_detector(rehearse)
     add_device(rehearse, default="cpu")
 

@@ -17,7 +17,7 @@ from .model import (
     ARCHITECTURE, FINETUNED_BLOCKS, PRETRAINED_WEIGHTS, configure_training, get_device,
     load_checkpoint, make_model, probabilities, training_mode, transform,
 )
-from .vision import FaceDetector
+from .vision import CONTEXT_CROP_SCALE, FACE_CROP_SCALE, FaceDetector
 from .protocol import DECISION_FRAMES, DECISION_SECONDS, FirstAnswer, KINDS, calibrate, metrics, verdict
 
 
@@ -57,23 +57,28 @@ class TrainingCrops(Dataset):
 
 def score_presentations(model, rows, root, device):
     preprocess = transform()
+    use_context = getattr(model, "context_model", None) is not None
     scored = []
     model.eval()
     with torch.inference_mode():
         for row in rows:
-            features, times = [], []
+            features, contexts, times = [], [], []
             for crop in row["crops"]:
                 seconds = crop["seconds"]
                 if times and seconds - times[0] >= DECISION_SECONDS:
                     break
                 with Image.open(root / crop["path"]) as image:
                     features.append(preprocess(image.convert("RGB")))
+                if use_context:
+                    with Image.open(root / crop["context_path"]) as image:
+                        contexts.append(preprocess(image.convert("RGB")))
                 times.append(seconds)
                 if len(features) >= DECISION_FRAMES:
                     break
             answer = FirstAnswer()
             if features:
-                values = probabilities(model, torch.stack(features).to(device)).cpu().tolist()
+                context_batch = torch.stack(contexts).to(device) if contexts else None
+                values = probabilities(model, torch.stack(features).to(device), context_batch).cpu().tolist()
                 for seconds, probability in zip(times, values):
                     answer.add(seconds, probability)
             scored.append({
@@ -132,11 +137,13 @@ def rehearse_public(args):
         collections.insert(0, ("phone", local_people, dict.fromkeys(local_people, "train")))
     check_source_duplicates(collections)
     device = get_device(args.device)
+    crop_scale = CONTEXT_CROP_SCALE if args.context_crop else FACE_CROP_SCALE
     torch.manual_seed(args.seed)
     with TemporaryDirectory(prefix="csai-public-rehearsal-") as temporary:
         root = Path(temporary) / "prepared"
         detector = FaceDetector(args.detector)
-        write_crops(detector, collections, dict.fromkeys(local_people, "train"), root, args.seed, 2, 8)
+        write_crops(detector, collections, dict.fromkeys(local_people, "train"), root, args.seed, 2, 8,
+                    crop_scale=crop_scale)
         manifest = read_manifest(root / "manifest.json")
         dataset = TrainingCrops(select_rows(manifest, "train"), root)
         batches = training_batches(dataset, args.seed, 8, required_source=None, supplement_mass=0.5)
@@ -158,7 +165,7 @@ def rehearse_public(args):
     torch.save({
         "architecture": ARCHITECTURE, "weights": PRETRAINED_WEIGHTS.name,
         "threshold_real": 0.5, "state_dict": state, "provisional": mode,
-        "settings": {"dataset_manifest_sha256": None, "mode": mode},
+        "settings": {"dataset_manifest_sha256": None, "mode": mode, "crop_scale": crop_scale},
     }, checkpoint)
     (args.output / "sources.json").write_text(json.dumps(manifest["summary"], indent=2), encoding="utf-8")
     print(f"Saved {checkpoint}. {mode} with an uncalibrated threshold and no held-out result.")

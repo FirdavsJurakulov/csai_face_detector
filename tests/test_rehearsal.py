@@ -1,5 +1,8 @@
 import unittest
 
+import torch
+
+from liveness.model import probabilities
 from liveness.rehearsal import separating_threshold
 
 
@@ -17,3 +20,13 @@ class RehearsalCalibrationTest(unittest.TestCase):
     def test_genuine_only_does_not_produce_a_threshold(self):
         with self.assertRaisesRegex(ValueError, "fake clip"):
             separating_threshold([0.3, 0.4], [])
+
+    def test_two_crop_checkpoint_combines_logits_and_requires_context(self):
+        model = torch.nn.Identity()
+        face = torch.tensor([[0.0, 2.0]])
+        context = torch.tensor([[0.0, 0.0]])
+        self.assertAlmostEqual(probabilities(model, face).item(), 0.880797, places=6)
+        model.context_model = torch.nn.Identity()
+        self.assertAlmostEqual(probabilities(model, face, context).item(), 0.731059, places=6)
+        with self.assertRaisesRegex(ValueError, "requires a context crop"):
+            probabilities(model, face)

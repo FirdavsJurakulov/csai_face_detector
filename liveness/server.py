@@ -32,7 +32,7 @@ class Inference:
         import cv2
         import numpy as np
         from PIL import Image
-        from .vision import FaceDetector, face_crop
+        from .vision import FACE_CROP_SCALE, FaceDetector, face_crop
 
         self.cv2, self.np, self.crop, self.image = cv2, np, face_crop, Image
         cv2.setNumThreads(2)
@@ -40,6 +40,8 @@ class Inference:
         self.lock = Lock()
         self.threshold = None
         self.provisional = False
+        self.crop_scale = FACE_CROP_SCALE
+        self.context_scale = None
         if not args.preflight:
             import torch
             from .model import get_device, load_checkpoint, probabilities, transform
@@ -47,8 +49,15 @@ class Inference:
             self.torch, self.probabilities, self.preprocess = torch, probabilities, transform()
             self.device = get_device(args.device)
             self.model, self.threshold, self.provisional = load_checkpoint(args.checkpoint, self.device)
+            self.crop_scale = self.model.crop_scale
+            self.context_scale = getattr(self.model, "context_crop_scale", None)
             with torch.inference_mode():
-                probabilities(self.model, torch.zeros((1, 3, 224, 224), device=self.device))
+                empty = torch.zeros((1, 3, 224, 224), device=self.device)
+                probabilities(self.model, empty, empty if self.context_scale is not None else None)
+
+    def tensor(self, crop):
+        rgb = self.cv2.cvtColor(crop, self.cv2.COLOR_BGR2RGB)
+        return self.preprocess(rgb).unsqueeze(0).to(self.device)
 
     def predict(self, jpeg):
         cv2 = self.cv2
@@ -68,16 +77,16 @@ class Inference:
             box = self.detector.face(frame)
             if box is None:
                 return {"box": None, "scoreReal": None}
-            crop = self.crop(frame, box)
+            crop = self.crop(frame, box, self.crop_scale)
             if crop is None:
                 return {"box": None, "scoreReal": None}
             normalized = [box[0] / width, box[1] / height, box[2] / width, box[3] / height]
             score = None
             if self.threshold is not None:
-                rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-                sample = self.preprocess(rgb).unsqueeze(0).to(self.device)
+                sample = self.tensor(crop)
+                context = self.tensor(self.crop(frame, box, self.context_scale)) if self.context_scale is not None else None
                 with self.torch.inference_mode():
-                    score = float(self.probabilities(self.model, sample).item())
+                    score = float(self.probabilities(self.model, sample, context).item())
         return {"box": normalized, "scoreReal": score}
 
 

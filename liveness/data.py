@@ -14,7 +14,7 @@ import numpy as np
 
 from .collection import recording_frames
 from .protocol import DECISION_SECONDS, KINDS
-from .vision import FaceDetector, face_crop, resize_capture
+from .vision import FACE_CROP_SCALE, FaceDetector, face_crop, resize_capture
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 VIDEO_EXTENSIONS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".webm", ".zip"}
@@ -208,7 +208,8 @@ def public_sources(supplemental):
     ]
 
 
-def write_crops(detector, collections, assignments, staged_output, seed, sample_fps, max_frames, sources=()):
+def write_crops(detector, collections, assignments, staged_output, seed, sample_fps, max_frames,
+                sources=(), *, crop_scale=FACE_CROP_SCALE, context_scale=None):
 
     crops_dir = staged_output / "crops"
     crops_dir.mkdir(parents=True)
@@ -227,12 +228,18 @@ def write_crops(detector, collections, assignments, staged_output, seed, sample_
                         row["sampled_frames"] += 1
                         frame = resize_capture(frame)
                         box = detector.face(frame)
-                        crop = face_crop(frame, box) if box is not None else None
+                        crop = face_crop(frame, box, crop_scale) if box is not None else None
                         if crop is None:
                             continue
                         name = f"{clip_id}_{len(row['crops']) + 1:03d}.png"
                         Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)).save(crops_dir / name)
-                        row["crops"].append({"path": f"crops/{name}", "seconds": seconds})
+                        sample = {"path": f"crops/{name}", "seconds": seconds}
+                        if context_scale is not None:
+                            context = face_crop(frame, box, context_scale)
+                            context_name = f"context_{name}"
+                            Image.fromarray(cv2.cvtColor(context, cv2.COLOR_BGR2RGB)).save(crops_dir / context_name)
+                            sample["context_path"] = f"crops/{context_name}"
+                        row["crops"].append(sample)
                     if not row["sampled_frames"]:
                         raise ValueError(f"Could not read any frames from {path}.")
                     rows.append(row)
