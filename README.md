@@ -13,9 +13,24 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m liveness assets
 ```
 
-CPU training and inference work for a small class dataset. If you already have CUDA-enabled PyTorch, use `--device auto` to train on the GPU when available. Install the packages and download the official weights before going offline. Training downloads the [official TorchVision ImageNet-1K weights](https://docs.pytorch.org/vision/master/models/generated/torchvision.models.mobilenet_v3_small.html). For an offline run you can pass `--imagenet weights/mobilenet_v3_small-047dcff4.pth` after saving the [official weights file](https://download.pytorch.org/models/mobilenet_v3_small-047dcff4.pth) there. The face detector comes from [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet).
+The `assets` command downloads and verifies the YuNet face detector. [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet).
 
-## 2. Collect and prepare the phone dataset
+## 2. Run the demo with the reviewer checkpoint
+
+After installation, save the supplied `liveness-demo.pt` checkpoint as `weights/liveness-demo.pt`. It contains the trained classifier and its decision threshold. Reviewers can run inference immediately with the checkpoint and YuNet. The demo needs no training dataset or ImageNet download. The checkpoint was used for rehearsal, and its participant-held-out phone evaluation is pending.
+
+Connect the iPhone and Windows laptop to the same private network. Find the laptop's Wi-Fi IPv4 address with `ipconfig`, then replace the example address below.
+
+```powershell
+$demoIp = '172.20.10.2'
+& '.\.venv\Scripts\python.exe' -m liveness serve --host $demoIp --setup --checkpoint weights/liveness-demo.pt
+```
+
+Open the first printed link on the iPhone to install and fully trust the local demo certificate. Open the second link in Safari, tap **Start rear camera**, and grant camera access. Show the camera a face and wait for **REAL** or **FAKE**. Leave a clear gap between presentations. See the [iPhone setup steps](#4-rehearse-on-the-iphone) for certificate and network details.
+
+## 3. Collect and prepare the phone dataset for training
+
+CPU training works for a small class dataset. Use `--device auto` to train on a GPU when CUDA is available. Training downloads the [official TorchVision ImageNet-1K weights](https://docs.pytorch.org/vision/master/models/generated/torchvision.models.mobilenet_v3_small.html). For offline training, pass `--imagenet weights/mobilenet_v3_small-047dcff4.pth` after saving the [official weights file](https://download.pytorch.org/models/mobilenet_v3_small-047dcff4.pth) there.
 
 Get consent for recording, classroom analysis, and using each person's photo or short video to make that person's print and screen samples. Pick anonymous IDs and keep the files off public GitHub and personal cloud photo libraries. Delete the source media and derived crops after grades are released.
 
@@ -68,7 +83,7 @@ Omit `--imagenet` if you want TorchVision to download or load its cached ImageNe
 
 `artifacts/run01/training.json` records the data summary, settings, best stage, calibration and validation results. `test.json` records the confusion matrix for scored presentations, fake acceptance and real rejection rates, no-decision counts, per-medium results, and candidate failures to inspect privately. Each row represents a presentation instead of treating frames from the same clip as independent. All-presentation accuracy counts missed detections as failures. Results from very small validation and test groups can move substantially with one additional presentation.
 
-## 3. Rehearse on the iPhone
+## 4. Rehearse on the iPhone
 
 1. Turn on Personal Hotspot on the iPhone and connect the laptop to it over Wi-Fi. On Windows, run `ipconfig` and use the laptop's IPv4 address listed under Wi-Fi. The example IP below must be replaced. If Safari cannot reach that address on the iPhone-hosted hotspot, connect both devices to your own private router or a Windows mobile hotspot and repeat with the Windows IP on that network. [Apple?s Personal Hotspot instructions](https://support.apple.com/en-us/111785).
 2. Run the setup command below. It prints two links and generates two QR images. Open the first one to download **CSAI-3210 Local Demo Root** within three minutes. Install it from Settings ? General ? VPN & Device Management, or use the **Profile Downloaded** shortcut. Under Settings ? General ? About ? Certificate Trust Settings, enable full trust for **CSAI-3210 Local Demo Root**. Keep the private keys in `.demo-tls` on your laptop. [Apple's certificate trust steps](https://support.apple.com/en-us/102390).
