@@ -40,25 +40,25 @@ function showConnection(label, kind) {
 }
 
 function paint() {
-  const width = capture.clientWidth;
-  const height = capture.clientHeight;
+  const availableWidth = capture.clientWidth;
+  const availableHeight = capture.clientHeight;
+  const { videoWidth, videoHeight } = preview;
+  const scale = videoWidth && videoHeight
+    ? Math.min(availableWidth / videoWidth, availableHeight / videoHeight) : 0;
+  const width = Math.round(videoWidth * scale);
+  const height = Math.round(videoHeight * scale);
   if (outline.width !== width || outline.height !== height) {
     outline.width = width;
     outline.height = height;
+    capture.style.setProperty("--picture-width", `${width}px`);
+    capture.style.setProperty("--picture-height", `${height}px`);
   }
   context.clearRect(0, 0, width, height);
-  if (!box || !preview.videoWidth) return;
-  const factor = Math.min(width / preview.videoWidth, height / preview.videoHeight);
-  const pictureWidth = factor * preview.videoWidth;
-  const pictureHeight = factor * preview.videoHeight;
+  if (!box || !width || !height) return;
   const [x, y, w, h] = box;
   context.lineWidth = 2;
   context.strokeStyle = "#d4f6c1";
-  context.strokeRect(
-    (width - pictureWidth) / 2 + x * pictureWidth,
-    (height - pictureHeight) / 2 + y * pictureHeight,
-    w * pictureWidth, h * pictureHeight,
-  );
+  context.strokeRect(x * width, y * height, w * width, h * height);
 }
 
 function render(answer, seeingFace) {
@@ -178,6 +178,7 @@ async function startCamera() {
     preview.srcObject = stream;
     await preview.play();
     if (activeGeneration !== generation) return;
+    paint();
     prompt.hidden = true;
     stop.hidden = false;
     lastSuccessfulFrame = performance.now();
@@ -278,5 +279,6 @@ start.addEventListener("click", () => void startCamera());
 stop.addEventListener("click", () => cameraStopped());
 window.addEventListener("pagehide", () => cameraStopped());
 window.addEventListener("resize", paint);
+preview.addEventListener("resize", paint);
 document.addEventListener("visibilitychange", () => void holdScreen());
 void fetchConfig();
